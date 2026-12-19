@@ -157,6 +157,7 @@ def bambu_client_mock(print_job_mock, temperatures_mock) -> pybambu.BambuClient:
 
 @fixture(scope="function")
 def printer(
+    monkeypatch,
     output_test_folder,
     settings,
     profile_manager,
@@ -164,10 +165,9 @@ def printer(
     ftps_session_mock,
     bambu_client_mock,
 ):
-    async def _mock_connection(self):
-        pass
-
-    BambuVirtualPrinter._create_client_connection_async = _mock_connection
+    monkeypatch.setattr(
+        BambuVirtualPrinter, "_create_client_connection_async", lambda self: bambu_client_mock
+    )
     printer_test = BambuVirtualPrinter(
         settings,
         profile_manager,
@@ -176,7 +176,6 @@ def printer(
         read_timeout=0.01,
         faked_baudrate=115200,
     )
-    printer_test._bambu_client = bambu_client_mock
     printer_test.flush()
     printer_test.readlines()
     yield printer_test

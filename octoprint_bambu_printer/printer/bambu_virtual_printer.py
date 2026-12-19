@@ -17,6 +17,7 @@ import logging.handlers
 
 from octoprint.util import RepeatedTimer
 
+from ..camera import disable_automatic_camera
 from octoprint_bambu_printer.printer.states.a_printer_state import APrinterState
 from octoprint_bambu_printer.printer.states.idle_state import IdleState
 
@@ -102,10 +103,9 @@ class BambuVirtualPrinter:
             .with_filter("cache/", ".3mf")
         )
 
+        self._bambu_client: BambuClient = self._create_client_connection_async()
         self._serial_io.start()
         self._printer_thread.start()
-
-        self._bambu_client: BambuClient = self._create_client_connection_async()
 
     @property
     def bambu_client(self):
@@ -255,12 +255,13 @@ class BambuVirtualPrinter:
             email=self._settings.get(["email"]),
             auth_token=self._settings.get(["auth_token"]),
         )
+        disable_automatic_camera(bambu_client)
+        self._bambu_client = bambu_client
         bambu_client.on_disconnect = self.on_disconnect(bambu_client.on_disconnect)
         bambu_client.on_connect = self.on_connect(bambu_client.on_connect)
         bambu_client.connect(callback=self.new_update)
         self._log.info(f"bambu connection status: {bambu_client.connected}")
         self.sendOk()
-        self._bambu_client = bambu_client
 
     def __str__(self):
         return "BAMBU(read_timeout={read_timeout},write_timeout={write_timeout},options={options})".format(
@@ -648,7 +649,6 @@ class BambuVirtualPrinter:
         self._state_change_queue.join()
 
     def _printer_worker(self):
-        self._create_client_connection_async()
         self.sendIO("Printer connection complete")
         while self._running:
             try:

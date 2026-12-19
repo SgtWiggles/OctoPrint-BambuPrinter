@@ -24,7 +24,6 @@ $(function () {
                 "auth_token": self.settingsViewModel.settings.plugins.bambu_printer.auth_token()
             })
                 .done(function (response) {
-                    console.log(response);
                     self.settingsViewModel.settings.plugins.bambu_printer.auth_token(response.auth_token);
                     self.settingsViewModel.settings.plugins.bambu_printer.username(response.username);
                 });
@@ -137,6 +136,56 @@ $(function () {
             return false;
         };*/
     }
+
+    function BambuCameraViewModel(parameters) {
+        var self = this;
+        var login = parameters[0];
+        var access = parameters[1];
+        var visible = false;
+        self.cameraLoaded = ko.observable(false);
+        self.cameraFailed = ko.observable(false);
+        self.cameraStatus = ko.observable("");
+        self.cameraUrl = ko.observable(null);
+
+        self.cameraReady = function () {
+            if (!self.cameraUrl()) return;
+            self.cameraStatus("");
+            self.cameraLoaded(true);
+        };
+        self.cameraError = function () {
+            if (!self.cameraUrl()) return;
+            self.cameraLoaded(false);
+            self.cameraFailed(true);
+            self.cameraStatus(gettext("Camera unavailable. Check the Bambu Printer settings and close other camera viewers."));
+        };
+        self.onWebcamRefresh = function () {
+            self.cameraUrl(null);
+            self.cameraLoaded(false);
+            self.cameraFailed(false);
+            self.cameraStatus("");
+            if (!visible || document.hidden || !login.hasPermission(access.permissions.WEBCAM)) return;
+            if (parameters[2].settings.plugins.bambu_printer.camera_mode() === "disabled") {
+                self.cameraStatus(gettext("The Bambu camera is disabled in Settings."));
+                return;
+            }
+            self.cameraStatus(gettext("Connecting to the Bambu camera…"));
+            self.cameraUrl(PLUGIN_BASEURL + "bambu_printer/stream?t=" + Date.now());
+        };
+        self.onWebcamVisibilityChange = function (isVisible) {
+            visible = isVisible;
+            self.onWebcamRefresh();
+        };
+        self.onEventSettingsUpdated = self.onWebcamRefresh;
+        self.onUserLoggedOut = function () {
+            self.onWebcamVisibilityChange(false);
+        };
+    }
+
+    OCTOPRINT_VIEWMODELS.push({
+        construct: BambuCameraViewModel,
+        dependencies: ["loginStateViewModel", "accessViewModel", "settingsViewModel"],
+        elements: ["#bambu_camera"]
+    });
 
     OCTOPRINT_VIEWMODELS.push({
         construct: Bambu_printerViewModel,

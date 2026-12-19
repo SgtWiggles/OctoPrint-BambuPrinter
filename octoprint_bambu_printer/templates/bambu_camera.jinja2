@@ -1,0 +1,8 @@
+<div id="bambu_camera" style="text-align: center; min-height: 6em">
+    <p class="muted" style="padding: 4.5em 1em 0" role="status"
+       data-bind="visible: cameraStatus, text: cameraStatus"></p>
+    <img style="display: none; width: 100%" alt="{{ _('Bambu chamber camera') }}"
+         data-bind="visible: cameraLoaded, attr: {src: cameraUrl}, event: {load: cameraReady, error: cameraError}">
+    <button type="button" class="btn btn-small" style="display: none"
+            data-bind="visible: cameraFailed, click: onWebcamRefresh">{{ _('Retry camera') }}</button>
+</div>

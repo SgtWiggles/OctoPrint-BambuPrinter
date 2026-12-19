@@ -27,6 +27,18 @@
 		</div>
 	</div>
     <div class="control-group">
+        <label class="control-label" for="bambu-camera-mode">{{ _('Chamber camera') }}</label>
+        <div class="controls">
+            <select class="input-block-level" id="bambu-camera-mode"
+                    data-bind="value: settingsViewModel.settings.plugins.bambu_printer.camera_mode">
+                <option value="disabled">{{ _('Disabled') }}</option>
+                <option value="on_demand">{{ _('On demand') }}</option>
+                <option value="always">{{ _('Always on') }}</option>
+            </select>
+            <span class="help-block">{{ _('P1 and A1 series only. On demand releases the camera for OrcaSlicer when no one is watching or taking snapshots. Always on keeps the camera connected. After enabling the camera, reload OctoPrint and open Control → Bambu Camera.') }}</span>
+        </div>
+    </div>
+    <div class="control-group">
         <div class="controls">
             <label class="checkbox"><input type="checkbox" data-bind="checked: settingsViewModel.settings.plugins.bambu_printer.local_mqtt"> {{ _('Use Local Access, disable for cloud connection') }}</label>
         </div>

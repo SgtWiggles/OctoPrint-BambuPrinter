@@ -19,6 +19,8 @@ from octoprint.server.util.tornado import (
     path_validation_factory,
 )
 from octoprint.access.permissions import Permissions
+from octoprint.schema.webcam import Webcam, WebcamCompatibility
+from octoprint.webcams import WebcamNotAbleToTakeSnapshotException
 from octoprint.logging.handlers import CleaningTimedRotatingFileHandler
 
 from octoprint_bambu_printer.printer.file_system.cached_file_view import CachedFileView
@@ -32,6 +34,8 @@ from .printer.file_system.bambu_timelapse_file_info import (
     BambuTimelapseFileInfo,
 )
 from .printer.bambu_virtual_printer import BambuVirtualPrinter
+from .camera import Camera, CameraUnavailable, FRAME_TIMEOUT
+from .camera_http import camera_routes
 
 
 @contextmanager
@@ -52,13 +56,19 @@ class BambuPrintPlugin(
     octoprint.plugin.EventHandlerPlugin,
     octoprint.plugin.SimpleApiPlugin,
     octoprint.plugin.BlueprintPlugin,
+    octoprint.plugin.WebcamProviderPlugin,
+    octoprint.plugin.ShutdownPlugin,
 ):
     _logger: logging.Logger
     _plugin_manager: octoprint.plugin.PluginManager
     _bambu_file_system: RemoteSDCardFileList
     _timelapse_files_view: CachedFileView
 
+    def __init__(self):
+        self._camera = Camera()
+
     def on_settings_initialized(self):
+        self._configure_camera()
         self._bambu_file_system = RemoteSDCardFileList(self._settings)
         self._timelapse_files_view = CachedFileView(self._bambu_file_system)
         if self._settings.get(["device_type"]) in ["X1", "X1C"]:
@@ -66,18 +76,74 @@ class BambuPrintPlugin(
         else:
             self._timelapse_files_view.with_filter("timelapse/", ".avi")
 
+    def _configure_camera(self):
+        self._camera.configure(
+            self._settings.get(["camera_mode"]),
+            self._settings.get(["device_type"]),
+            self._settings.get(["host"]),
+            self._settings.get(["access_code"]),
+        )
+
+    def on_settings_save(self, data):
+        saved = super().on_settings_save(data)
+        self._configure_camera()
+        return saved
+
+    def on_shutdown(self):
+        self._camera.configure("disabled")
+
+    def get_webcam_configurations(self):
+        if not self._camera.enabled:
+            return []
+        prefix = flask.request.script_root if flask.has_request_context() else ""
+        base = prefix + "/plugin/bambu_printer/"
+        return [
+            Webcam(
+                name="bambu_printer",
+                displayName="Bambu Camera",
+                canSnapshot=True,
+                snapshotDisplay=base + "snapshot",
+                compat=WebcamCompatibility(
+                    stream=base + "stream",
+                    snapshot=base + "snapshot",
+                    streamTimeout=FRAME_TIMEOUT,
+                    snapshotTimeout=FRAME_TIMEOUT,
+                    cacheBuster=True,
+                ),
+            )
+        ]
+
+    def take_webcam_snapshot(self, webcamName):
+        # OctoPrint 1.10 passes either the webcam name or a ProvidedWebcam.
+        try:
+            return iter((self._camera.snapshot(),))
+        except CameraUnavailable:
+            raise WebcamNotAbleToTakeSnapshotException("bambu_printer") from None
+
     def get_assets(self):
         return {"js": ["js/bambu_printer.js"]}
 
     def get_template_configs(self):
-        return [
+        templates = [
             {"type": "settings", "custom_bindings": True},
             {
                 "type": "generic",
                 "custom_bindings": True,
                 "template": "bambu_timelapse.jinja2",
             },
-        ]  # , {"type": "generic", "custom_bindings": True, "template": "bambu_printer.jinja2"}]
+        ]
+        if self._camera.enabled:
+            templates.append({
+                "type": "webcam",
+                "name": "Bambu Camera",
+                "template": "bambu_camera.jinja2",
+                "custom_bindings": True,
+            })
+        return templates
+
+    def get_settings_restricted_paths(self):
+        # Webcam viewers only need access to OctoPrint, never the printer credentials.
+        return {"admin": [["access_code"], ["auth_token"]]}
 
     def get_settings_defaults(self):
         return {
@@ -85,6 +151,7 @@ class BambuPrintPlugin(
             "serial": "",
             "host": "",
             "access_code": "",
+            "camera_mode": "on_demand",
             "username": "bblp",
             "timelapse": False,
             "bed_leveling": True,
@@ -259,6 +326,7 @@ class BambuPrintPlugin(
 
     def route_hook(self, server_routes, *args, **kwargs):
         return [
+            *camera_routes(self._camera, self._plugin_manager),
             (
                 r"/download/timelapse/(.*)",
                 LargeResponseHandler,
